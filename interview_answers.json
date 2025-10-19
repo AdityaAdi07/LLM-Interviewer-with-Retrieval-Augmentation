@@ -1,0 +1,7 @@
+{
+  "Q1": {
+    "question_file": "q1.wav",
+    "user_answer_wav": "user_answers_wav\\Q1_answer.wav",
+    "user_answer": "use Lagern data set from the book."
+  }
+}
