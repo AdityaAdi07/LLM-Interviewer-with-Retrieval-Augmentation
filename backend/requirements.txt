@@ -1,0 +1,14 @@
+fastapi
+uvicorn
+python-multipart
+pdfminer.six
+google-generativeai
+openai
+numpy
+python-dotenv
+pyttsx3
+SpeechRecognition
+openai-whisper
+tqdm
+pydantic
+scikit-learn

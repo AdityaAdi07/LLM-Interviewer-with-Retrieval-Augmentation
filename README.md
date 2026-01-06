@@ -103,7 +103,6 @@ The project requires an API key for the Gemini model.
 ## Usage
 
 The project is designed to be run as a series of sequential scripts or by executing cells in the provided Jupyter Notebook.
-
 1.  **Place Resume**: Add the candidate's PDF resume to the `resumes/` folder.
 2.  **Run the Pipeline**: Execute the project scripts in their logical order. The process will guide you through parsing, embedding, question generation, audio creation, the interactive interview, and finally, the evaluation of your answers.
 

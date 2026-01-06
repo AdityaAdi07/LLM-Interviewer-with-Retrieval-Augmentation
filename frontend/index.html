@@ -1,0 +1,428 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Interviewer</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=calibri:wght@300;400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+    <!-- MediaPipe Libraries are now imported in app.js via ESM -->
+    <style>
+        /* Video Analysis Styles */
+        .video-feed-container {
+            position: relative;
+            width: 100%;
+            max-width: 640px; /* Reduced from 800px as per user request */
+            margin: 0 auto 1.5rem auto;
+            border-radius: 12px;
+            overflow: hidden;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+            background: #000;
+        }
+        
+        #webcam {
+            width: 100%;
+            height: auto;
+            display: block;
+            transform: scaleX(-1); /* Mirror effect */
+        }
+
+        .warning-overlay {
+            position: absolute;
+            top: 10px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(220, 38, 38, 0.9);
+            color: white;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-size: 0.9rem;
+            font-weight: 600;
+            z-index: 10;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            transition: opacity 0.3s;
+            pointer-events: none;
+        }
+
+        .confidence-indicator {
+            position: absolute;
+            bottom: 10px;
+            left: 10px;
+            background: rgba(0,0,0,0.6);
+            padding: 4px 8px;
+            border-radius: 4px;
+            font-size: 0.8rem;
+            color: #4ade80;
+            font-weight: bold;
+        }
+
+        .dos-donts-overlay {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            background: rgba(0,0,0,0.5);
+            padding: 8px;
+            border-radius: 8px;
+            color: rgba(255,255,255,0.8);
+            font-size: 0.75rem;
+            max-width: 120px;
+            pointer-events: none;
+        }
+        .dos-donts-overlay h5 { margin: 0 0 4px 0; font-size: 0.8rem; text-transform: uppercase; opacity: 0.7; }
+        .dos-donts-overlay ul { padding: 0; margin: 0; list-style: none; }
+        .dos-donts-overlay li { margin-bottom: 2px; }
+
+        .warning-overlay.high-severity {
+            background: rgba(220, 38, 38, 1); /* Bright Red */
+            animation: pulse-warning 1s infinite;
+        }
+        @keyframes pulse-warning {
+            0% { transform: translateX(-50%) scale(1); }
+            50% { transform: translateX(-50%) scale(1.05); }
+            100% { transform: translateX(-50%) scale(1); }
+        }
+    </style>
+<body>
+    <div class="background-blobs">
+        <div class="blob blob-1"></div>
+        <div class="blob blob-2"></div>
+    </div>
+
+    <div class="app-container">
+        <!-- Header -->
+        <header class="app-header">
+            <div class="logo">
+                <span class="logo-icon">Target</span>
+                <h1>AI Interviewer</h1>
+            </div>
+            <div class="header-status" id="headerStatus">Ready</div>
+        </header>
+
+        <!-- View: Upload Resume -->
+        <section id="view-upload" class="view active">
+            <div class="card upload-card">
+                <h2>Start Your Session</h2>
+                <p>Upload your resume to generate a personalized technical interview.</p>
+                
+                <div class="drop-zone" id="dropZone">
+                    <div class="icon">📄</div>
+                    <p>Drag & drop your PDF here, or <span class="highlight">browse</span></p>
+                    <input type="file" id="fileInput" accept=".pdf" hidden>
+                </div>
+
+                <div class="error-msg" id="uploadError"></div>
+                <button id="btnUpload" class="btn btn-primary" disabled>Start Interview</button>
+            </div>
+        </section>
+
+        <!-- View: Loading -->
+        <section id="view-loading" class="view hidden" style="align-items: center;">
+            <div class="loader-content">
+                <div class="spinner"></div>
+                <p id="loadingText">Analyzing resume profile...</p>
+            </div>
+        </section>
+
+        <!-- View: Interview -->
+        <section id="view-interview" class="view hidden">
+            <div class="interview-grid">
+                <!-- Progress Sidebar -->
+                <div class="sidebar">
+                    <div class="progress-info">
+                        <span class="label">Progress</span>
+                        <span class="value" id="questionCount">1/5</span>
+                    </div>
+                    <div class="progress-bar-container">
+                        <div class="progress-bar" id="progressBar"></div>
+                    </div>
+
+                    <h3 style="color: var(--text-main);">Questions</h3>
+                    <div class="questions-list" id="questionsList">
+                        <!-- Populated by JS -->
+                    </div>
+                    
+                    <div class="stats-panel">
+                        <div class="stat-item">
+                            <span class="label">Current Score</span>
+                            <span class="value" id="currentScore">--</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Main Question Area -->
+                <div class="main-content">
+                    <div class="interview-console card">
+                        <!-- Header / Topic Badge -->
+                        <div class="console-header" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;">
+                            <span class="badge" id="questionArea" style="font-size: 0.8rem; background: rgba(99, 102, 241, 0.2); color: #818cf8;">Topic</span>
+                            <button id="btnPlayAudio" class="btn-listen" title="Replay Audio">
+                                <span style="font-size: 1.2rem;">🔊</span> Listen to Question
+                            </button>
+                        </div>
+
+                        <!-- Question Display -->
+                        <div class="question-display" style="text-align: center; margin-bottom: 3rem;">
+                            
+                            <!-- Webcam Feed -->
+                            <div class="video-feed-container">
+                                <video id="webcam" autoplay playsinline></video>
+                                
+                                <!-- Real-time Warnings -->
+                                <div id="warningBox" class="warning-overlay hidden">
+                                    <span style="font-size: 1.2rem;">⚠️</span> <span id="warningText">Warning</span>
+                                </div>
+
+                                <!-- Do's and Don'ts - Visible always or on hover? User asked for it "along with real time confidence" -->
+                                <div class="dos-donts-overlay">
+                                    <h5>Tips</h5>
+                                    <ul>
+                                        <li>✅ Keep steady eye contact</li>
+                                        <li>✅ Speak clearly & loudly</li>
+                                        <li>❌ No phones/people allowed</li>
+                                    </ul>
+                                </div>
+
+                                <div class="confidence-indicator" id="confidenceDisplay">Confidence: --%</div>
+                            </div>
+
+                            <h3 id="questionText" style="font-size: 1.8rem; font-weight: 600; line-height: 1.4; color: var(--text-main);">loading question...</h3>
+                        </div>
+
+                        <!-- Visualizer Placeholder (Decoration) -->
+                        <div class="visualizer-container" style="display: flex; justify-content: center; gap: 4px; height: 40px; margin-bottom: 2rem; opacity: 0.5;">
+                            <!-- Static bars for now, could be animated later -->
+                            <div class="v-bar" style="width: 4px; height: 100%; background: var(--primary); border-radius: 2px;"></div>
+                            <div class="v-bar" style="width: 4px; height: 70%; background: var(--primary); border-radius: 2px;"></div>
+                            <div class="v-bar" style="width: 4px; height: 90%; background: var(--primary); border-radius: 2px;"></div>
+                            <div class="v-bar" style="width: 4px; height: 60%; background: var(--primary); border-radius: 2px;"></div>
+                            <div class="v-bar" style="width: 4px; height: 100%; background: var(--primary); border-radius: 2px;"></div>
+                            <div class="v-bar" style="width: 4px; height: 70%; background: var(--primary); border-radius: 2px;"></div>
+                            <div class="v-bar" style="width: 4px; height: 90%; background: var(--primary); border-radius: 2px;"></div>
+                            <div class="v-bar" style="width: 4px; height: 60%; background: var(--primary); border-radius: 2px;"></div>
+                        </div>
+
+                        <!-- Controls -->
+                        <div class="controls-area" style="display: flex; flex-direction: column; align-items: center; gap: 1rem;">
+                            <button id="btnRecord" class="btn btn-primary" style="padding: 1rem 3rem; font-size: 1.2rem; border-radius: 50px; display: flex; align-items: center; gap: 0.5rem; box-shadow: 0 0 20px rgba(99, 102, 241, 0.4);">
+                                <span style="font-size: 1.4rem;">🎙️</span>
+                                <span>Start Recording</span>
+                            </button>
+                            
+                            <div id="recordingStatus" class="hidden" style="display: flex; flex-direction: column; align-items: center; gap: 1rem;">
+                                <div style="color: var(--danger); font-weight: bold; letter-spacing: 1px; display: flex; align-items: center; gap: 0.5rem;">
+                                    <div class="recording-dot" style="width: 10px; height: 10px; background: var(--danger); border-radius: 50%;"></div>
+                                    <span id="recordTimer">00:00</span>
+                                </div>
+                                <button id="btnStop" class="btn btn-danger" style="padding: 0.75rem 2rem; border-radius: 50px;">
+                                    Stop & Submit
+                                </button>
+                            </div>
+
+                            <div id="processingStatus" class="hidden" style="color: var(--accent); font-weight: bold; margin-top: 1rem; animation: pulse 2s infinite;">
+                                🔮 Analyzing your answer...
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                    
+                    <div class="feedback-overlay hidden" id="feedbackOverlay">
+                        <div class="feedback-content">
+                            <h4 style="margin-bottom: 1.5rem; color: var(--text-main);">Answer Analysis</h4>
+                            
+                            <!-- Top Row: 4 Metric Cards (Uniform Grid) -->
+                            <div class="metrics-grid" style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-bottom: 1.5rem;">
+                                <div class="metric-card" style="background: var(--card-bg); border: 1px solid var(--border); padding: 1rem; border-radius: 8px; text-align: center;">
+                                    <div id="fbFinalScore" style="font-size: 2rem; font-weight: bold; line-height: 1;">--</div>
+                                    <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.5rem;">Overall Score</div>
+                                </div>
+                                <div class="metric-card" style="background: var(--card-bg); border: 1px solid var(--border); padding: 1rem; border-radius: 8px; text-align: center;">
+                                    <div id="fbTechAccuracy" style="font-size: 2rem; font-weight: bold; line-height: 1; color: #2563eb;">--%</div>
+                                    <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.5rem;">Technical Accuracy</div>
+                                </div>
+                                <div class="metric-card" style="background: var(--card-bg); border: 1px solid var(--border); padding: 1rem; border-radius: 8px; text-align: center;">
+                                    <div id="fbCommunication" style="font-size: 2rem; font-weight: bold; line-height: 1; color: #7c3aed;">--%</div>
+                                    <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.5rem;">Communication</div>
+                                </div>
+                                <div class="metric-card" style="background: var(--card-bg); border: 1px solid var(--border); padding: 1rem; border-radius: 8px; text-align: center;">
+                                    <div id="fbKeywords" style="font-size: 2rem; font-weight: bold; line-height: 1; color: #059669;">--%</div>
+                                    <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.5rem;">Keywords Hit</div>
+                                </div>
+                            </div>
+                            
+                            <!-- Middle Row: Your Answer (Restored) -->
+                            <div class="analysis-box" style="background: var(--card-bg); padding: 1.5rem; border-radius: 12px; margin-bottom: 1.5rem; border-left: 4px solid var(--primary); border: 1px solid var(--border);">
+                                <p style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; margin-bottom: 0.5rem; letter-spacing: 1px;">Your Answer</p>
+                                <p id="fbTranscription" style="font-style: italic; color: var(--text-main); font-size: 1.1rem; line-height: 1.6;">...</p>
+                            </div>
+                            
+                            <!-- Bottom Row: 2 Columns (AI Feedback | Improved Answer) -->
+                            <div class="analysis-grid" style="display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem;">
+                                <!-- Left: AI Analysis (Bullets) -->
+                                <div class="analysis-box" style="background: var(--card-bg); border: 1px solid var(--border); padding: 1.5rem; border-radius: 12px; height: 100%;">
+                                    <p style="font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; margin-bottom: 1rem; letter-spacing: 1px;">AI Analysis</p>
+                                    <ul id="fbFeedbackList" style="padding-left: 1.2rem; margin: 0; color: var(--text-main); font-size: 0.95rem; line-height: 1.6;">
+                                        <!-- Bullets -->
+                                    </ul>
+                                    
+                                    <div id="fbMissingContainer" style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border);">
+                                        <p style="font-size: 0.75rem; color: var(--danger); text-transform: uppercase; margin-bottom: 0.5rem;">Missed Concepts</p>
+                                        <ul id="fbMissing" style="padding-left: 1.2rem; margin: 0; color: var(--danger); font-size: 0.9rem;">
+                                            <!-- Items -->
+                                        </ul>
+                                    </div>
+                                </div>
+
+                                <!-- Right: Improved Answer -->
+                                <div class="analysis-box" style="background: rgba(16, 185, 129, 0.05); padding: 1.5rem; border-radius: 12px; border: 1px solid rgba(16, 185, 129, 0.2); height: 100%;">
+                                    <p style="font-size: 0.75rem; color: var(--success); text-transform: uppercase; margin-bottom: 1rem; letter-spacing: 1px;">Improved Answer</p>
+                                    <p id="fbImproved" style="color: #059669; font-size: 0.95rem; line-height: 1.6; font-style: italic;">...</p>
+                                </div>
+                            </div>
+
+                            <button id="btnNext" class="btn btn-primary" style="margin-top: 2rem; width: 100%; padding: 1rem; font-size: 1.1rem;">Next Question →</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- View: Results -->
+        <section id="view-results" class="view hidden">
+            <div class="card results-card">
+                <h2>Interview Complete</h2>
+                
+                <div class="final-score-circle">
+                    <svg viewBox="0 0 36 36" class="circular-chart">
+                        <path class="circle-bg" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+                        <path class="circle" id="finalScoreCircle" stroke-dasharray="0, 100" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+                    </svg>
+                    <div class="percentage" id="finalScoreVal">0%</div>
+                </div>
+
+                <div class="results-summary">
+                    <h3>Performance Summary</h3>
+                    <div id="resultsList" class="results-list">
+                        <!-- Items injected here -->
+                    </div>
+                </div>
+
+                <div class="actions-footer">
+                    <button id="btnViewReport" class="btn btn-primary" style="width: 100%; padding: 1rem; font-size: 1.1rem; margin-bottom: 1rem;">
+                        📄 View Detailed Analytics Report
+                    </button>
+                    <button class="btn btn-secondary" onclick="window.location.reload()" style="width: 100%;">Start New Session</button>
+                </div>
+            </div>
+        </section>
+
+        <!-- View: Analytics Report -->
+        <section id="view-report" class="view hidden" style="width: 100%;">
+            <div class="report-container" id="printableReport" style="background: var(--bg-dark); padding: 2rem; border-radius: 12px; width: 100%; max-width: none; margin: 0 auto; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);">
+                
+                <!-- Report Header -->
+                <div style="text-align: center; margin-bottom: 2rem; border-bottom: 1px solid rgba(255,255,255,0.1); padding-bottom: 1rem;">
+                    <h1 style="color: var(--primary); margin-bottom: 0.5rem;">Interview Analytics Report</h1>
+                    <p style="color: var(--text-muted);" id="reportDate">Date: --</p>
+                </div>
+
+                <!-- 1. Executive Summary -->
+                <div style="margin-bottom: 2rem;">
+                    <h3 style="color: var(--accent); margin-bottom: 1rem;">1. Executive Summary</h3>
+                    <div id="reportSummary" style="background: var(--card-bg); border: 1px solid var(--border); padding: 1.5rem; border-radius: 8px; line-height: 1.6; color: var(--text-main);">
+                        Loading summary...
+                    </div>
+                </div>
+
+                <!-- 2. Performance Metrics (Charts) -->
+                <div style="margin-bottom: 2rem;">
+                    <h3 style="color: var(--accent); margin-bottom: 1rem;">2. Performance Metrics</h3>
+                    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 2rem;">
+                        <div style="background: var(--card-bg); border: 1px solid var(--border); padding: 1rem; border-radius: 8px; display: flex; flex-direction: column; align-items: center;">
+                            <h4 style="text-align: center; margin-bottom: 1rem; font-size: 0.9rem; color: var(--text-muted);">Score Distribution</h4>
+                            <div style="width: 250px; height: 250px;">
+                                <canvas id="scoreChart"></canvas>
+                            </div>
+                        </div>
+                        <div style="background: var(--card-bg); border: 1px solid var(--border); padding: 1rem; border-radius: 8px; display: flex; flex-direction: column; align-items: center;">
+                            <h4 style="text-align: center; margin-bottom: 1rem; font-size: 0.9rem; color: var(--text-muted);">Question Difficulty</h4>
+                            <div style="width: 250px; height: 250px;">
+                                <canvas id="difficultyChart"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 3. Strengths & Weaknesses -->
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; margin-bottom: 2rem;">
+                    <div style="background: rgba(16, 185, 129, 0.05); padding: 1.5rem; border-radius: 8px; border: 1px solid rgba(16, 185, 129, 0.1);">
+                        <h3 style="color: var(--success); margin-bottom: 1rem; font-size: 1.2rem;">3. Key Strengths</h3>
+                        <ul id="reportStrengths" style="padding-left: 1.2rem; line-height: 1.6; color: var(--text-main);"></ul>
+                    </div>
+                    <div style="background: rgba(239, 68, 68, 0.05); padding: 1.5rem; border-radius: 8px; border: 1px solid rgba(239, 68, 68, 0.1);">
+                        <h3 style="color: var(--danger); margin-bottom: 1rem; font-size: 1.2rem;">4. Areas for Improvement</h3>
+                        <ul id="reportWeaknesses" style="padding-left: 1.2rem; line-height: 1.6; color: var(--text-main);"></ul>
+                    </div>
+                </div>
+
+                <!-- 5. Improvement Plan -->
+                <div style="margin-bottom: 2rem;">
+                    <h3 style="color: #eab308; margin-bottom: 1rem;">5. Recommended Improvement Plan</h3>
+                    <div id="reportPlan" style="background: rgba(234, 179, 8, 0.05); padding: 1.5rem; border-radius: 8px; border-left: 4px solid #eab308; line-height: 1.6; color: var(--text-main);"></div>
+                </div>
+
+                <!-- 6. Detailed Question Analysis -->
+                <div>
+                    <h3 style="color: var(--accent); margin-bottom: 1rem;">6. Detailed Question Analysis</h3>
+                    <div id="reportDetails" style="display: flex; flex-direction: column; gap: 1.5rem;">
+                        <!-- Q&A Items -->
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- PDF Controls -->
+            <div style="text-align: center; margin-top: 3rem; padding-bottom: 4rem;">
+                <button id="btnDownloadPDF" class="btn btn-primary" style="padding: 1rem 3rem; font-size: 1.2rem; display: inline-flex; align-items: center; gap: 0.5rem; box-shadow: 0 4px 15px rgba(99, 102, 241, 0.3);">
+                    <span>📥</span> Download PDF Report
+                </button>
+                <div style="margin-top: 1.5rem;">
+                    <button onclick="window.location.reload()" class="btn" style="background: transparent; border: 1px solid var(--text-muted); color: var(--text-muted); padding: 0.5rem 1rem;">Start New Interview</button>
+                </div>
+            </div>
+        </section>
+    </div>
+
+    <!-- Loading Overlay -->
+    <div class="loading-overlay hidden" id="loadingOverlay">
+        <div class="loading-content">
+            <h3 style="margin-bottom: 0.5rem; color: white;">Processing Resume</h3>
+            <p id="overlayText" style="color: var(--text-muted); font-size: 0.9rem;">Please wait while we prepare your interview.</p>
+            
+            <div class="stepper">
+                <div class="step-item" id="step1">
+                    <div class="step-icon">1</div>
+                    <span>Uploading & Parsing PDF</span>
+                </div>
+                <div class="step-item" id="step2">
+                    <div class="step-icon">2</div>
+                    <span>Analyzing Structure</span>
+                </div>
+                <div class="step-item" id="step3">
+                    <div class="step-icon">3</div>
+                    <span>Generating Questions with AI</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Libraries -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+
+    <script type="module" src="app.js?v=13"></script>
+</body>
+</html>

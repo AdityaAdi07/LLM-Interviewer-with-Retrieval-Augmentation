@@ -1,7 +1,7 @@
 [
   {
     "question_text": "In your Plant-Disease-Detection-ML project, you achieved 93% test accuracy using a CNN. Can you elaborate on the architecture of the CNN you designed or chose, and what steps you took in data preprocessing and augmentation to achieve this high accuracy with the PlantVillage dataset?",
-    "user_answer": "I used CNN Mollinger.",
+    "user_answer": "Hello, can you hear me? Can you hear me?",
     "user_answer_wav": "user_answers_wav\\Q1_answer.wav"
   }
 ]
